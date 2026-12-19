@@ -1,0 +1,23 @@
+# CMake & Build artifacts
+build/
+cmake-build-*/
+out/
+compile_commands.json
+*.exe
+*.o
+*.obj
+*.a
+*.lib
+
+# Benchmark / trace outputs
+*.bin
+trace.json
+
+# Dashboard (Node / Vite)
+dashboard/node_modules/
+dashboard/dist/
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
