@@ -1,9 +1,16 @@
 #pragma once
 
 #include "types.hpp"
+#include "order_pool.hpp"
+#include <functional>
+#include <map>
+#include <optional>
+#include <unordered_map>
+#include <vector>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+
 
 namespace chronobook
 {
@@ -68,5 +75,40 @@ namespace chronobook
         [[nodiscard]] bool empty() const noexcept{
             return head == nullptr;
         }
+    };
+
+    class OrderBook{
+        
+        public:
+        explicit OrderBook(std::size_t max_orders = 100'000);
+        using BidMap = std::map<Price, PriceLevel, std::greater<Price>>;
+        using AskMap = std::map<Price, PriceLevel>;
+        
+        OrderBook(const OrderBook&) = delete;
+        OrderBook& operator=(const OrderBook&) = delete;
+        OrderBook(OrderBook&&) = delete;
+        OrderBook& operator=(OrderBook&&) = delete;
+
+        OrderStatus add_order(OrderId id, Price price, Quantity qty, Side side, OrderType type, Timestamp ts, std::vector<Trade>& trades);
+        bool cancel_order(OrderId id);
+
+        [[nodiscard]] std::optional<Price> best_bid() const noexcept;
+        [[nodiscard]] std::optional<Price> best_ask() const noexcept;
+        [[nodiscard]] std::uint64_t bid_volume_at(Price price) const noexcept;
+        [[nodiscard]] std::uint64_t ask_volume_at(Price price) const noexcept;
+        [[nodiscard]] std::size_t active_order_count() const noexcept;
+        [[nodiscard]] bool has_order(OrderId id) const noexcept;
+        [[nodiscard]] const BidMap& bids() const noexcept { return bids_; }
+        [[nodiscard]] const AskMap& asks() const noexcept { return asks_; }
+
+        private:
+
+        BidMap bids_;
+        AskMap asks_;
+        void match_buy(Order& incoming, std::vector<Trade>& trades);
+        void match_sell(Order& incoming, std::vector<Trade>& trades);
+        OrderStatus rest_order(const Order& incoming);
+        OrderPool pool_;
+        std::unordered_map<OrderId, Order*> order_lookup_;
     };
 } // namespace chronobook

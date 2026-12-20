@@ -7,11 +7,18 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(chronobook_core INTERFACE)
-target_include_directories(chronobook_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_compile_options(chronobook_core INTERFACE -Wall -Wextra -Wpedantic)
+add_library(chronobook_core STATIC
+    src/order_book.cpp
+)
+target_include_directories(chronobook_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_options(chronobook_core PUBLIC -Wall -Wextra -Wpedantic)
 
 enable_testing()
+
 add_executable(test_day1 tests/test_day1.cpp)
 target_link_libraries(test_day1 PRIVATE chronobook_core)
 add_test(NAME Day1Tests COMMAND test_day1)
+
+add_executable(test_order_book tests/test_order_book.cpp)
+target_link_libraries(test_order_book PRIVATE chronobook_core)
+add_test(NAME OrderBookTests COMMAND test_order_book)
