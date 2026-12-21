@@ -91,6 +91,11 @@ namespace chronobook
 
         OrderStatus add_order(OrderId id, Price price, Quantity qty, Side side, OrderType type, Timestamp ts, std::vector<Trade>& trades);
         bool cancel_order(OrderId id);
+        OrderStatus modify_order(OrderId id,
+                         Price new_price,
+                         Quantity new_qty,
+                         Timestamp ts,
+                         std::vector<Trade>& trades);
 
         [[nodiscard]] std::optional<Price> best_bid() const noexcept;
         [[nodiscard]] std::optional<Price> best_ask() const noexcept;
@@ -108,6 +113,7 @@ namespace chronobook
         void match_buy(Order& incoming, std::vector<Trade>& trades);
         void match_sell(Order& incoming, std::vector<Trade>& trades);
         OrderStatus rest_order(const Order& incoming);
+        [[nodiscard]] bool can_fill_completely(const Order& incoming) const noexcept;
         OrderPool pool_;
         std::unordered_map<OrderId, Order*> order_lookup_;
     };

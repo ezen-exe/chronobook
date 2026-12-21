@@ -64,7 +64,7 @@ namespace chronobook{
             auto level_it = asks_.begin();
             PriceLevel& level = level_it->second;
 
-            if(level_it->first > incoming.price){
+            if(incoming.type != OrderType::Market && level_it->first > incoming.price){
                 break;
             }
             while(incoming.remaining_qty > 0 && !level.empty()){
@@ -105,7 +105,7 @@ namespace chronobook{
             auto level_it = bids_.begin();
             PriceLevel& level = level_it->second;
 
-            if(level_it->first < incoming.price){
+            if(incoming.type != OrderType::Market && level_it->first < incoming.price){
                 break;
             }
             while(incoming.remaining_qty > 0 && !level.empty()){
@@ -161,6 +161,10 @@ namespace chronobook{
         incoming.type = type;
         incoming.status = OrderStatus::New;
 
+        if(type == OrderType::FOK && !can_fill_completely(incoming)){
+            return OrderStatus::Cancelled;
+        }
+
         if(side == Side::Buy){
             match_buy(incoming,trades);
         }
@@ -169,6 +173,11 @@ namespace chronobook{
         }
 
         if(incoming.is_filled()) return OrderStatus::Filled;
+
+        if(type ==  OrderType::Market || type == OrderType::IOC || type == OrderType::FOK){
+            return OrderStatus::Cancelled;
+        }
+
         if(incoming.remaining_qty < incoming.initial_qty){
             incoming.status = OrderStatus::PartiallyFilled;
         }
@@ -203,5 +212,68 @@ namespace chronobook{
         order_lookup_.erase(it);
         pool_.deallocate(order);
         return true;
+    }
+
+    bool OrderBook::can_fill_completely(const Order& incoming) const noexcept{
+        std::uint64_t available = 0;
+
+        if(incoming.side == Side::Buy){
+            for(const auto& [level_price,level] : asks_){
+                if(level_price > incoming.price){
+                    break;
+                }
+                available += level.total_volume;
+                if(available >= incoming.remaining_qty) return true;
+            }
+        }
+        else {
+            for(const auto& [level_price,level] : bids_){
+                if(level_price < incoming.price){
+                    break;
+                }
+                available += level.total_volume;
+                if(available >= incoming.remaining_qty) return true;
+            }
+        }
+        return false;
+    }
+
+    OrderStatus OrderBook::modify_order(OrderId id,
+                                    Price new_price,
+                                    Quantity new_qty,
+                                    Timestamp ts,
+                                    std::vector<Trade>& trades){
+        if(new_qty == 0){
+            return OrderStatus::Rejected;
+        }     
+        auto it = order_lookup_.find(id);
+        if(it == order_lookup_.end()) return OrderStatus::Rejected;
+
+        Order* order = it->second;
+
+        if(new_price == order->price && new_qty <= order->remaining_qty){
+            Quantity diff = order->remaining_qty - new_qty;
+
+            if(order->side == Side::Buy){
+                auto level_it = bids_.find(order->price);
+                PriceLevel& level = level_it->second;
+                level.reduce_volume(diff);
+                order->remaining_qty = new_qty;
+                return order->status;
+            }
+            else {
+                auto level_it = asks_.find(order->price);
+                PriceLevel& level = level_it->second;
+                level.reduce_volume(diff);
+                order->remaining_qty = new_qty;
+                return order->status;
+            }
+        }
+        else{
+            Side side = order->side;
+            OrderType type = order->type;
+            cancel_order(id);
+            return add_order(id, new_price, new_qty, side, type, ts, trades);
+        }
     }
 }

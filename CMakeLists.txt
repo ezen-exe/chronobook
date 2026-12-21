@@ -22,3 +22,7 @@ add_test(NAME Day1Tests COMMAND test_day1)
 add_executable(test_order_book tests/test_order_book.cpp)
 target_link_libraries(test_order_book PRIVATE chronobook_core)
 add_test(NAME OrderBookTests COMMAND test_order_book)
+
+add_executable(test_order_types tests/test_order_types.cpp)
+target_link_libraries(test_order_types PRIVATE chronobook_core)
+add_test(NAME OrderTypeTests COMMAND test_order_types)
