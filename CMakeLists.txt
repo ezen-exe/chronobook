@@ -26,3 +26,9 @@ add_test(NAME OrderBookTests COMMAND test_order_book)
 add_executable(test_order_types tests/test_order_types.cpp)
 target_link_libraries(test_order_types PRIVATE chronobook_core)
 add_test(NAME OrderTypeTests COMMAND test_order_types)
+
+find_package(Threads REQUIRED)
+
+add_executable(test_day4 tests/test_day4.cpp)
+target_link_libraries(test_day4 PRIVATE chronobook_core Threads::Threads)
+add_test(NAME Day4Tests COMMAND test_day4)
