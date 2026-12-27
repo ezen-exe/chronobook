@@ -12,7 +12,10 @@ add_library(chronobook_core STATIC
     src/matching_engine.cpp
 )
 target_include_directories(chronobook_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_compile_options(chronobook_core PUBLIC -Wall -Wextra -Wpedantic)
+target_compile_options(chronobook_core PUBLIC
+    -Wall -Wextra -Wpedantic
+    $<$<CONFIG:Release>:-O3 -march=native>
+)
 target_link_libraries(chronobook_core PUBLIC Threads::Threads)
 
 enable_testing()
@@ -36,3 +39,6 @@ add_test(NAME Day4Tests COMMAND test_day4)
 add_executable(test_day5 tests/test_day5.cpp)
 target_link_libraries(test_day5 PRIVATE chronobook_core)
 add_test(NAME Day5Tests COMMAND test_day5)
+
+add_executable(bench_engine benchmarks/bench_engine.cpp)
+target_link_libraries(bench_engine PRIVATE chronobook_core)
