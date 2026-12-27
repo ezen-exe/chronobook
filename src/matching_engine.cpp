@@ -1,4 +1,5 @@
 #include "matching_engine.hpp"
+#include "thread_utils.hpp"
 
 namespace chronobook {
 
@@ -22,10 +23,11 @@ void MatchingEngine::enable_latency_tracking(std::size_t reserve_count) {
     latencies_ns_.reserve(reserve_count);
 }
 
-void MatchingEngine::start() {
+void MatchingEngine::start(int worker_core_id) {
     if (worker_.joinable()) {
         return;
     }
+    worker_core_id_ = worker_core_id;
     running_.store(true, std::memory_order_release);
     worker_ = std::thread(&MatchingEngine::run, this);
 }
@@ -43,7 +45,7 @@ bool MatchingEngine::try_submit(const TickMessage& msg) noexcept {
 
 void MatchingEngine::submit(const TickMessage& msg) noexcept {
     while (!queue_.try_push(msg)) {
-        std::this_thread::yield();
+        cpu_pause();
     }
 }
 
@@ -67,6 +69,9 @@ void MatchingEngine::run() {
                 process_tick(msg);
             }
             break;
+        }
+        else{
+            cpu_pause();
         }
     }
 }

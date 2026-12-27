@@ -1,4 +1,5 @@
 #include "matching_engine.hpp"
+#include "thread_utils.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -13,6 +14,8 @@
 namespace {
 
 using namespace chronobook;
+constexpr int kProducerCore = 2;
+constexpr int kWorkerCore   = 4;
 
 std::vector<TickMessage> generate_workload(std::size_t count, std::uint64_t seed) {
     std::vector<TickMessage> ticks;
@@ -228,7 +231,7 @@ void run_threaded_throughput_benchmark(const std::vector<TickMessage>& ticks) {
     std::cout << "\n[2] Two-Thread MatchingEngine Throughput (SPSCQueue -> OrderBook)\n";
 
     MatchingEngine engine(ticks.size());
-    engine.start();
+    engine.start(kWorkerCore);
 
     const Timestamp t0 = now_ns();
     for (const auto& m : ticks) {
@@ -257,7 +260,7 @@ void run_threaded_latency_benchmark(const std::vector<TickMessage>& ticks) {
 
     MatchingEngine engine(kWarmup + kMeasure + 1024);
     engine.enable_latency_tracking(kWarmup + kMeasure);
-    engine.start();
+    engine.start(kWorkerCore);
 
     for (std::size_t i = 0; i < kWarmup + kMeasure; ++i) {
         TickMessage msg = ticks[i];
@@ -266,7 +269,7 @@ void run_threaded_latency_benchmark(const std::vector<TickMessage>& ticks) {
 
         const Timestamp next_tick = msg.enqueue_ts + kPaceNs;
         while (now_ns() < next_tick) {
-            // Busy-wait to pace cleanly without OS sleep jitter
+            cpu_pause();
         }
     }
 
@@ -282,10 +285,14 @@ void run_threaded_latency_benchmark(const std::vector<TickMessage>& ticks) {
 }  // namespace
 
 int main() {
+    const bool pinned = pin_current_thread(kProducerCore);
     constexpr std::size_t kWorkloadSize = 1'000'000;
 
     std::cout << "=== ChronoBook Benchmark Suite ===\n"
-              << "Generating " << kWorkloadSize << " mixed ticks...\n";
+            << "Thread Affinity: Producer -> Core " << kProducerCore
+            << (pinned ? " (pinned)" : " (unpinned)")
+            << ", Worker -> Core " << kWorkerCore << '\n'
+            << "Generating " << kWorkloadSize << " mixed ticks...\n";
     const auto workload = generate_workload(kWorkloadSize, 2026);
 
     run_single_thread_benchmark(workload);

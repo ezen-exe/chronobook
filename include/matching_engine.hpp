@@ -36,7 +36,7 @@ public:
     void enable_latency_tracking(std::size_t reserve_count);
 
     // Lifecycle
-    void start();
+    void start(int worker_core_id = -1);
     void stop();  // Signals shutdown, drains all queued ticks, and joins worker thread
 
     // Producer-side API (call ONLY from a single producer thread)
@@ -67,6 +67,7 @@ private:
     std::atomic<std::uint64_t> total_trades_{0};
     bool record_trades_{false};
     bool record_latencies_{false};
+    int worker_core_id_{-1};
 };
 
 }  // namespace chronobook
