@@ -5,7 +5,7 @@
 #include <functional>
 #include <map>
 #include <optional>
-#include <unordered_map>
+#include "flat_order_map.hpp"
 #include <vector>
 #include <cassert>
 #include <cstddef>
@@ -115,6 +115,6 @@ namespace chronobook
         OrderStatus rest_order(const Order& incoming);
         [[nodiscard]] bool can_fill_completely(const Order& incoming) const noexcept;
         OrderPool pool_;
-        std::unordered_map<OrderId, Order*> order_lookup_;
+        FlatOrderMap order_lookup_;
     };
 } // namespace chronobook

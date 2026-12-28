@@ -16,6 +16,7 @@ namespace {
 using namespace chronobook;
 constexpr int kProducerCore = 2;
 constexpr int kWorkerCore   = 4;
+constexpr std::size_t kMaxOpenOrders = 32'768;  // 2x headroom over ~14.2k resting peak
 
 std::vector<TickMessage> generate_workload(std::size_t count, std::uint64_t seed) {
     std::vector<TickMessage> ticks;
@@ -163,7 +164,7 @@ void run_single_thread_benchmark(const std::vector<TickMessage>& ticks) {
     }
 
     // Pass A: Pure throughput (no clock calls inside the hot loop)
-    OrderBook book(ticks.size());
+    OrderBook book(kMaxOpenOrders);
     std::vector<Trade> trades;
     trades.reserve(64);
     std::uint64_t total_trades = 0;
@@ -201,7 +202,7 @@ void run_single_thread_benchmark(const std::vector<TickMessage>& ticks) {
 
     // Pass B: Per-order latency distribution (200k sample)
     constexpr std::size_t kLatencyN = 200'000;
-    OrderBook lat_book(kLatencyN);
+    OrderBook lat_book(kMaxOpenOrders);
     std::vector<std::uint64_t> latencies;
     latencies.reserve(kLatencyN);
 
@@ -230,7 +231,7 @@ void run_single_thread_benchmark(const std::vector<TickMessage>& ticks) {
 void run_threaded_throughput_benchmark(const std::vector<TickMessage>& ticks) {
     std::cout << "\n[2] Two-Thread MatchingEngine Throughput (SPSCQueue -> OrderBook)\n";
 
-    MatchingEngine engine(ticks.size());
+    MatchingEngine engine(kMaxOpenOrders);
     engine.start(kWorkerCore);
 
     const Timestamp t0 = now_ns();
