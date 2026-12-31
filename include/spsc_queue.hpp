@@ -23,12 +23,13 @@ public:
     SPSCQueue& operator=(SPSCQueue&&) = delete;
 
     // Called ONLY by the Producer thread
-    [[nodiscard]] bool try_push(const T& item) noexcept {
+    bool try_push(const T& item) noexcept {
         const std::size_t w = write_idx_.load(std::memory_order_relaxed);
-        const std::size_t r = read_idx_.load(std::memory_order_acquire);
-
-        if (w - r == Capacity) {
-            return false;  // Queue is full
+        if (w - cached_read_idx_ == Capacity) {
+            cached_read_idx_ = read_idx_.load(std::memory_order_acquire);
+            if (w - cached_read_idx_ == Capacity) {
+                return false;
+            }
         }
 
         buffer_[w & kMask] = item;
@@ -37,12 +38,13 @@ public:
     }
 
     // Called ONLY by the Consumer thread
-    [[nodiscard]] bool try_pop(T& out) noexcept {
+    bool try_pop(T& out) noexcept {
         const std::size_t r = read_idx_.load(std::memory_order_relaxed);
-        const std::size_t w = write_idx_.load(std::memory_order_acquire);
-
-        if (r == w) {
-            return false;  // Queue is empty
+        if (r == cached_write_idx_) {
+            cached_write_idx_ = write_idx_.load(std::memory_order_acquire);
+            if (r == cached_write_idx_) {
+                return false;
+            }
         }
 
         out = buffer_[r & kMask];
@@ -69,9 +71,16 @@ public:
 private:
     static constexpr std::size_t kMask = Capacity - 1;
 
-    alignas(64) std::atomic<std::size_t> write_idx_{0};
-    alignas(64) std::atomic<std::size_t> read_idx_{0};
-    alignas(64) std::vector<T> buffer_;
+    // Producer-owned cache line
+    alignas(kCacheLineSize) std::atomic<std::size_t> write_idx_{0};
+    std::size_t cached_read_idx_{0};
+
+    // Consumer-owned cache line
+    alignas(kCacheLineSize) std::atomic<std::size_t> read_idx_{0};
+    std::size_t cached_write_idx_{0};
+
+    // Ring storage on its own cache line
+    alignas(kCacheLineSize) std::vector<T> buffer_;
 };
 
 }  // namespace chronobook
