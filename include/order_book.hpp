@@ -2,8 +2,7 @@
 
 #include "types.hpp"
 #include "order_pool.hpp"
-#include <functional>
-#include <map>
+#include "flat_price_book.hpp"
 #include <optional>
 #include "flat_order_map.hpp"
 #include <vector>
@@ -81,8 +80,8 @@ namespace chronobook
         
         public:
         explicit OrderBook(std::size_t max_orders = 100'000);
-        using BidMap = std::map<Price, PriceLevel, std::greater<Price>>;
-        using AskMap = std::map<Price, PriceLevel>;
+        using BidBook = FlatPriceBook<PriceLevel, true>;
+        using AskBook = FlatPriceBook<PriceLevel, false>;
         
         OrderBook(const OrderBook&) = delete;
         OrderBook& operator=(const OrderBook&) = delete;
@@ -103,13 +102,13 @@ namespace chronobook
         [[nodiscard]] std::uint64_t ask_volume_at(Price price) const noexcept;
         [[nodiscard]] std::size_t active_order_count() const noexcept;
         [[nodiscard]] bool has_order(OrderId id) const noexcept;
-        [[nodiscard]] const BidMap& bids() const noexcept { return bids_; }
-        [[nodiscard]] const AskMap& asks() const noexcept { return asks_; }
+        [[nodiscard]] const BidBook& bids() const noexcept { return bids_; }
+        [[nodiscard]] const AskBook& asks() const noexcept { return asks_; }
 
         private:
 
-        BidMap bids_;
-        AskMap asks_;
+        BidBook bids_;
+        AskBook asks_;
         void match_buy(Order& incoming, std::vector<Trade>& trades);
         void match_sell(Order& incoming, std::vector<Trade>& trades);
         OrderStatus rest_order(const Order& incoming);

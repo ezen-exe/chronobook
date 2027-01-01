@@ -7,33 +7,21 @@ OrderBook::OrderBook(std::size_t max_orders)
     : pool_(max_orders), order_lookup_(max_orders) {}
 
 std::optional<Price> OrderBook::best_bid() const noexcept {
-    if (bids_.empty()) {
-        return std::nullopt;
-    }
-    return bids_.begin()->first;
+    return bids_.best_price();
 }
 
 std::optional<Price> OrderBook::best_ask() const noexcept {
-    if (asks_.empty()) {
-        return std::nullopt;
-    }
-    return asks_.begin()->first;
+    return asks_.best_price();
 }
 
 std::uint64_t OrderBook::bid_volume_at(Price price) const noexcept {
-    auto it = bids_.find(price);
-    if (it == bids_.end()) {
-        return 0;
-    }
-    return it->second.total_volume;
+    const PriceLevel* level = bids_.find(price);
+    return (level != nullptr) ? level->total_volume : 0;
 }
 
 std::uint64_t OrderBook::ask_volume_at(Price price) const noexcept {
-    auto it = asks_.find(price);
-    if (it == asks_.end()) {
-        return 0;
-    }
-    return it->second.total_volume;
+    const PriceLevel* level = asks_.find(price);
+    return (level != nullptr) ? level->total_volume : 0;
 }
 
 std::size_t OrderBook::active_order_count() const noexcept {
@@ -58,8 +46,9 @@ OrderStatus OrderBook::rest_order(const Order& incoming) {
     it->initial_qty = incoming.initial_qty;
     it->status = incoming.status;
 
-    PriceLevel& level = (it->side == Side::Buy) ? bids_[it->price] : asks_[it->price];
-    level.price = it->price;
+    PriceLevel& level = (it->side == Side::Buy)
+                            ? bids_.get_or_create(it->price)
+                            : asks_.get_or_create(it->price);
     level.push_back(it);
 
     (void)order_lookup_.insert(it->id, it);
@@ -69,10 +58,9 @@ OrderStatus OrderBook::rest_order(const Order& incoming) {
 
 void OrderBook::match_buy(Order& incoming, std::vector<Trade>& trades) {
     while (incoming.remaining_qty > 0 && !asks_.empty()) {
-        auto level_it = asks_.begin();
-        PriceLevel& level = level_it->second;
+        PriceLevel& level = asks_.best_level();
 
-        if (incoming.type != OrderType::Market && level_it->first > incoming.price) {
+        if (incoming.type != OrderType::Market && level.price > incoming.price) {
             break;
         }
         while (incoming.remaining_qty > 0 && !level.empty()) {
@@ -102,17 +90,16 @@ void OrderBook::match_buy(Order& incoming, std::vector<Trade>& trades) {
             }
         }
         if (level.empty()) {
-            asks_.erase(level_it);
+            asks_.pop_best();
         }
     }
 }
 
 void OrderBook::match_sell(Order& incoming, std::vector<Trade>& trades) {
     while (incoming.remaining_qty > 0 && !bids_.empty()) {
-        auto level_it = bids_.begin();
-        PriceLevel& level = level_it->second;
+        PriceLevel& level = bids_.best_level();
 
-        if (incoming.type != OrderType::Market && level_it->first < incoming.price) {
+        if (incoming.type != OrderType::Market && level.price < incoming.price) {
             break;
         }
         while (incoming.remaining_qty > 0 && !level.empty()) {
@@ -142,7 +129,7 @@ void OrderBook::match_sell(Order& incoming, std::vector<Trade>& trades) {
             }
         }
         if (level.empty()) {
-            bids_.erase(level_it);
+            bids_.pop_best();
         }
     }
 }
@@ -199,21 +186,19 @@ bool OrderBook::cancel_order(OrderId id) {
     }
 
     if (order->side == Side::Buy) {
-        auto level_it = bids_.find(order->price);
-        if (level_it != bids_.end()) {
-            PriceLevel& level = level_it->second;
-            level.remove(order);
-            if (level.empty()) {
-                bids_.erase(level_it);
+        PriceLevel* level = bids_.find(order->price);
+        if (level != nullptr) {
+            level->remove(order);
+            if (level->empty()) {
+                bids_.erase_level(level);
             }
         }
     } else {
-        auto level_it = asks_.find(order->price);
-        if (level_it != asks_.end()) {
-            PriceLevel& level = level_it->second;
-            level.remove(order);
-            if (level.empty()) {
-                asks_.erase(level_it);
+        PriceLevel* level = asks_.find(order->price);
+        if (level != nullptr) {
+            level->remove(order);
+            if (level->empty()) {
+                asks_.erase_level(level);
             }
         }
     }
@@ -228,21 +213,21 @@ bool OrderBook::can_fill_completely(const Order& incoming) const noexcept {
     std::uint64_t available = 0;
 
     if (incoming.side == Side::Buy) {
-        for (const auto& [level_price, level] : asks_) {
-            if (level_price > incoming.price) {
+        for (auto it = asks_.rbegin(); it != asks_.rend(); ++it) {
+            if (it->price > incoming.price) {
                 break;
             }
-            available += level.total_volume;
+            available += it->total_volume;
             if (available >= incoming.remaining_qty) {
                 return true;
             }
         }
     } else {
-        for (const auto& [level_price, level] : bids_) {
-            if (level_price < incoming.price) {
+        for (auto it = bids_.rbegin(); it != bids_.rend(); ++it) {
+            if (it->price < incoming.price) {
                 break;
             }
-            available += level.total_volume;
+            available += it->total_volume;
             if (available >= incoming.remaining_qty) {
                 return true;
             }
@@ -268,19 +253,14 @@ OrderStatus OrderBook::modify_order(OrderId id,
     if (new_price == order->price && new_qty <= order->remaining_qty) {
         Quantity diff = order->remaining_qty - new_qty;
 
-        if (order->side == Side::Buy) {
-            auto level_it = bids_.find(order->price);
-            PriceLevel& level = level_it->second;
-            level.reduce_volume(diff);
-            order->remaining_qty = new_qty;
-            return order->status;
-        } else {
-            auto level_it = asks_.find(order->price);
-            PriceLevel& level = level_it->second;
-            level.reduce_volume(diff);
-            order->remaining_qty = new_qty;
-            return order->status;
+        PriceLevel* level = (order->side == Side::Buy)
+                                ? bids_.find(order->price)
+                                : asks_.find(order->price);
+        if (level != nullptr) {
+            level->reduce_volume(diff);
         }
+        order->remaining_qty = new_qty;
+        return order->status;
     } else {
         Side side = order->side;
         OrderType type = order->type;
